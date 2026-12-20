@@ -1,0 +1,21 @@
+[package]
+name = "larp-bench"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "A synthetic benchmark title for the larp runtime. Contains no game data."
+
+# The title that larp loads like a game.
+[[bin]]
+name = "bench-title"
+path = "src/bin/title.rs"
+
+# The runner: one larp process per setting, then the table.
+[[bin]]
+name = "larp-bench"
+path = "src/bin/runner.rs"
+
+[profile.release]
+debug = false
+panic = "abort"

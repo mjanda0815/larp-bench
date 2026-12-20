@@ -1,0 +1,88 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 07d667b..ebf38bf 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -303,9 +303,14 @@ pub fn run(
+     crate::poolfix::install(&hash, image.base());
+     crate::poolfull::install(&hash, image.base());
+     crate::vehfree::install(&hash, image.base(), image.info().size_of_image as usize);
+-    crate::pieces::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
+-    crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20)).map_err(anyhow::Error::msg)?;
+-    crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
++    // A title with no table that says it needs none of these hooks (`LARP_OWN_TITLE=1`):
++    // one built from source to test the runtime.
++    let own_title = build.is_none() && std::env::var("LARP_OWN_TITLE").is_ok_and(|v| v.trim() == "1");
++    if !own_title {
++        crate::pieces::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
++        crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20)).map_err(anyhow::Error::msg)?;
++        crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
++    }
+     crate::hooks::streamed_final(&hash, image.base());
+     // Task-graph join wake fix (byte-verified retail build only; LARP_JOIN_WAKE=0 disables).
+     // Must install BEFORE `render_phases` (which detours `Job_PoolWakeWorkers` 0x4da4240 for
+@@ -337,7 +342,9 @@ pub fn run(
+     }
+     crate::hooks::render_phases(&hash, image.base());
+     crate::hooks::render_phases_create(&hash, image.base());
+-    crate::hooks::reflex(&hash, image.base(), trace_jobs);
++    if !own_title {
++        crate::hooks::reflex(&hash, image.base(), trace_jobs);
++    }
+     crate::hooks::global_tables(&hash, image.base());
+     crate::hooks::descriptor_tables(&hash, image.base());
+     crate::hooks::wcheap_final(&hash, image.base());
+@@ -361,8 +368,12 @@ pub fn run(
+     crate::weather::install(&hash, image.base());
+     // The mouse on the world map (build 1.0.2.1 only), before the title runs.
+     // SAFETY: the mapped title image; no title thread runs yet.
+-    unsafe { larp_hle::mapmouse::install(image.base()) };
+-    crate::copyback::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
++    if !own_title {
++        unsafe { larp_hle::mapmouse::install(image.base()) };
++    }
++    if !own_title {
++        crate::copyback::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
++    }
+     #[cfg(feature = "diagnostics")]
+     crate::hooks::mip_counts(&hash, image.base());
+     #[cfg(feature = "diagnostics")]
+@@ -371,7 +382,9 @@ pub fn run(
+     crate::heap_events::heap_events(&hash, image.base());
+     // Direct 1:1 mouse camera (`LARP_MOUSE_CAMERA=direct`), before the title runs.
+     // SAFETY: the mapped title image; no title thread runs yet.
+-    unsafe { larp_hle::mousehook::install(image.base()) };
++    if !own_title {
++        unsafe { larp_hle::mousehook::install(image.base()) };
++    }
+     // Keyboard driving and the vehicle camera auto-center switch (both opt-in).
+     // SAFETY: the mapped title image; no title thread runs yet.
+     unsafe { larp_hle::vehicle::install(&hash, image.base()) };
+diff --git a/crates/larp-hle/src/modules/d3d12x.rs b/crates/larp-hle/src/modules/d3d12x.rs
+index c84f2e8..c58c0b5 100644
+--- a/crates/larp-hle/src/modules/d3d12x.rs
++++ b/crates/larp-hle/src/modules/d3d12x.rs
+@@ -64,6 +64,12 @@ pub fn feed_watchdog_at(at: usize) {
+     larp_gpu::pipeline::feed_watchdog_at(at);
+ }
+ 
++/// A title built from source says what the view table at `table` holds, after it filled it and
++/// before its bind on the same thread (`larp_gpu::tablefill`).
++extern "system" fn describe_table(table: u64, layout: u64) {
++    larp_gpu::tablefill::filled(table, layout);
++}
++
+ pub(crate) fn module() -> HleModule {
+     HleModule {
+         name: "d3d12x",
+@@ -90,6 +96,11 @@ pub(crate) fn module() -> HleModule {
+                 name: "D3D12CreateRootSignatureDeserializer",
+                 address: larp_gpu::root::create_deserializer as *const () as usize,
+             },
++            // For titles built from source (`LARP_OWN_TITLE=1`), which have no fill to detour.
++            HleExport {
++                name: "LarpDescribeTable",
++                address: describe_table as *const () as usize,
++            },
+             // A data import: the title reads the id at this address.
+             HleExport {
+                 name: "IID_ID3D12Device",
