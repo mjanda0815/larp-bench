@@ -16,6 +16,9 @@ LARP lehnt unbekannte Titel ab. `larp-own-title.patch` (gegen 2f3d9c9) ergänzt
     git apply larp-own-title.patch
     cargo build --locked --release -p larp
 
+Der Titel legt seinen Sampler mit der Konsolenfunktion `CreateSamplerX` an. Das normale
+`CreateSampler` liest LARP in 2f3d9c9 von der falschen Adresse, und das Grafikgerät fällt aus.
+
 ## Messen
 
     cargo build --release
